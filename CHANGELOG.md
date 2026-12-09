@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.6.0] - 2026-12-09
+
+### Added
+- Daily Challenge (menu → Daily Challenge, and in the Dashboard's daily
+  rotation): the same word for everyone today, in the game's language
+  (English and French have their own), at the player's difficulty. Finding
+  it ticks the Dashboard's tile and counts for its streak. Today's challenge
+  resumes where it was, even after another game was started in between.
+- Records (menu → Records): words found in solo, per difficulty, the streak
+  of days with at least one, and the best streak.
+
+### Changed
+- Picks up game-common 1.24.0: the shared Display setting (larger text,
+  thicker grid lines, landscape controls on the left), Records and Daily
+  Challenge solves, board zoom where cells are small.
+
+
 ## [1.5.11] - 2026-12-09
 
 ### Changed

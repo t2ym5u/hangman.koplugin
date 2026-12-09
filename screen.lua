@@ -19,6 +19,8 @@ local VerticalSpan    = require("ui/widget/verticalspan")
 local _               = require("i18n")
 local T               = require("ffi/util").template
 
+local DailySeed          = require("daily_seed")
+local PuzzleStats        = require("puzzle_stats")
 local ScreenBase         = require("screen_base")
 local MenuHelper         = require("menu_helper")
 local KeyboardWidget     = lrequire("common/keyboard_widget")
@@ -57,6 +59,8 @@ You have a limited number of wrong guesses (usually 6–7).
 Tap a letter on the keyboard to guess it.
 Correctly guessed letters are revealed in the word.
 The game ends when you complete the word or the hangman is fully drawn.
+
+Daily Challenge: the same word for everyone today (in the game's language), at your difficulty.
 ]])
 
 local GAME_RULES_FR = [[
@@ -69,6 +73,8 @@ Vous avez un nombre limité d'erreurs (généralement 6 à 7).
 Appuyez sur une lettre du clavier pour la proposer.
 Les lettres correctement devinées s'affichent dans le mot.
 La partie se termine quand vous complétez le mot ou quand le pendu est entièrement dessiné.
+
+Défi du jour : le même mot pour tout le monde aujourd'hui (dans la langue du jeu), à votre niveau de difficulté.
 ]]
 
 local PARTY_RULES_EN = _([[
@@ -174,12 +180,55 @@ function HangmanScreen:serializeState()
     return self.board:serialize()
 end
 
+-- A Daily Challenge is also kept apart ("daily_state"), so that starting
+-- another game and coming back to today's challenge resumes it instead of
+-- dealing it again.
 function HangmanScreen:_save()
     if self.party then
         self.plugin:saveState(self.match:serialize(), "party_state")
     else
-        self.plugin:saveState(self.board:serialize())
+        local data = self.board:serialize()
+        self.plugin:saveState(data)
+        if self.board.daily then self.plugin:saveSetting("daily_state", data) end
     end
+end
+
+-- Records (game-common's puzzle_stats.lua): words found, per difficulty,
+-- and the streak of days with one; a Daily Challenge found is reported to
+-- the Dashboard. Solo only (ScreenBase leaves a multiplayer match out).
+function HangmanScreen:solveRecord()
+    local b = self.board
+    if self.party or not b.won then return nil end
+    return {
+        level = b.difficulty,
+        daily = b.daily and PuzzleStats.dayOfSeed(b.daily) or false,
+    }
+end
+
+-- Today's word in the game's language (HangmanBoard:newDailyGame), at the
+-- player's difficulty. Today's challenge already played -- on screen, or
+-- put aside by a game started since -- is resumed where it was, never
+-- dealt again. Solo only.
+function HangmanScreen:onDailyGame()
+    if self.party then return end
+    local lang  = self.plugin:getLang({ "fr", "en" })
+    local today = DailySeed.today()
+    local board = self.board
+    if not (board.daily == today and board.lang == lang) then
+        self:newPuzzle()  -- records: another puzzle than the one on screen
+        -- The running score is today's, not the one saved with the challenge.
+        local wins, losses = board.wins, board.losses
+        local saved = self.plugin:getSetting("daily_state")
+        if not (type(saved) == "table" and tonumber(saved.daily) == today
+                and saved.lang == lang and board:load(saved)) then
+            board.lang = lang
+            board.difficulty = self.plugin:getSetting("difficulty", "medium")
+            board:newDailyGame()
+        end
+        board.wins, board.losses = wins, losses
+        self:_save()
+    end
+    self:_redraw()
 end
 
 -- ScreenBase's version saves serializeState() as the solo game; a party
@@ -299,6 +348,7 @@ function HangmanScreen:setMode(mode)
             data       = self.plugin:loadState(),
         }
         if self.board.loaded then self.board:newGame() end
+        self:newPuzzle()  -- records: a new solo game, not through onNewGame
     end
     self:_save()
     self:_redraw()
@@ -481,6 +531,7 @@ function HangmanScreen:buildLayout()
         if self.party then return self:_partyMenu() end
         return {
             { text = _("New game"),     callback = function() self:onNewGame() end },
+            self:makeDailyButtonConfig(),
             { text = self:_diffLabel(), callback = function() self:openDiffMenu() end },
             { text = self:_langLabel(), callback = function() self:openLangMenu() end },
             { text = self:_modeLabel(), callback = function() self:openModeMenu() end },
@@ -611,7 +662,7 @@ function HangmanScreen:onLetterTap(letter)
     local wrong_before = self.board.wrong
     local result = self.board:guess(letter)
     if result == "already" or result == "done" then return end
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     -- Mid-round, only the key, the word and the gallows change. The end of
     -- the round adds "New game" under the keyboard: that needs a rebuild.
     if not self:isRoundOver() and self:_showGuess(letter, wrong_before) then return end
@@ -628,7 +679,7 @@ function HangmanScreen:onNewGame()
         return
     end
     self.board:newGame()
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     self:buildLayout()
     UIManager:setDirty(self, function() return "ui", self.dimen end)
 end
@@ -692,7 +743,7 @@ function HangmanScreen:updateStatus(msg)
             status = self:joinStatus(T(_("The word was %1."), self.board.secret), score)
         else
             status = self:joinStatus(
-                self:_diffLabel(),
+                self.board.daily and _("Daily Challenge") or self:_diffLabel(),
                 T(_("Wrong: %1/%2"), self.board.wrong, self.board:maxWrong()))
         end
     end

@@ -34,6 +34,7 @@ end
 -- yet, and a word only comes back once its whole list has been played --
 -- about 3,000 games here, since the oldest are forgotten past SEEN_MAX.
 local SeenHistory = require("seen_history")
+local DailySeed   = require("daily_seed")
 local SEEN_MAX = 3000
 
 local MAX_WRONG  = { easy = 8, medium = 6, hard = 4 }
@@ -89,6 +90,24 @@ function HangmanBoard:newGame()
     else
         self.secret = list[math.random(#list)]
     end
+    self:_resetRound()
+end
+
+-- The Daily Challenge: today's word of the board's language -- the same for
+-- everyone today (DailySeed.run seeds the draw), from the list a new game
+-- draws from. Not drawn through the seen-history: the day alone picks it.
+-- The difficulty stays the player's (it only sets the misses allowed).
+function HangmanBoard:newDailyGame()
+    local list = getWordList(self.lang)
+    DailySeed.run("hangman_" .. (self.lang == "fr" and "fr" or "en"), function()
+        self.secret = list[math.random(#list)]
+    end)
+    self:_resetRound()
+    self.daily = DailySeed.today()
+end
+
+function HangmanBoard:_resetRound()
+    self.daily   = nil
     self.guessed = {}
     self.wrong   = 0
     self.won     = false
@@ -172,6 +191,7 @@ function HangmanBoard:serialize()
         lost       = self.lost,
         wins       = self.wins,
         losses     = self.losses,
+        daily      = self.daily,
     }
 end
 
@@ -185,6 +205,7 @@ function HangmanBoard:load(data)
     self.lost       = data.lost       or false
     self.wins       = data.wins       or 0
     self.losses     = data.losses     or 0
+    self.daily      = tonumber(data.daily)
     self.guessed    = {}
     for _, ch in ipairs(data.guessed or {}) do
         self.guessed[ch] = true
