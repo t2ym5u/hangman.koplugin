@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.5.11] - 2026-12-09
+
+### Changed
+- Picks up game-common 1.23.0: timers and play time stop while the reader
+  sleeps, and a saved game that can no longer be read offers to start a new
+  one instead of keeping the game from opening.
+- A letter mid-round shades its key in place and repaints the word and the
+  gallows, instead of rebuilding the whole screen (the 26 keys and the
+  rest). The end of a round still rebuilds, to add "New game". Uses
+  game-common's `KeyboardWidget:setKeyColor`; with an older game-common, it
+  rebuilds as before.
+
 ## [1.5.10] - 2026-12-09
 
 ### Changed

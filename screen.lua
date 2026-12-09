@@ -502,11 +502,7 @@ function HangmanScreen:buildLayout()
         width      = controls_w,
         key_height = DeviceScreen:scaleBySize(52),
         onKey      = function(k) self:onLetterTap(k) end,
-        keyColor   = function(k)
-            if not self.board.guessed[k] then return nil end
-            return self.board.secret:find(k, 1, true)
-                and Blitbuffer.COLOR_GRAY_D or Blitbuffer.COLOR_GRAY_9
-        end,
+        keyColor   = function(k) return self:_keyColor(k) end,
     }
     local controls = VerticalGroup:new{
         align = "center",
@@ -572,6 +568,36 @@ function HangmanScreen:buildLayout()
     self:updateStatus()
 end
 
+function HangmanScreen:_keyColor(k)
+    if not self.board.guessed[k] then return nil end
+    return self.board.secret:find(k, 1, true)
+        and Blitbuffer.COLOR_GRAY_D or Blitbuffer.COLOR_GRAY_9
+end
+
+-- After a letter that leaves the round going: shade its key in place and
+-- repaint the word and gallows, without rebuilding the layout (26+ keys).
+-- A miss changes the status line too, which repaints the screen (still no
+-- rebuild). False when the keyboard can't recolor a key (an older
+-- game-common): the caller rebuilds.
+function HangmanScreen:_showGuess(letter, wrong_before)
+    local kb = self.keyboard_widget
+    if not (kb and kb.setKeyColor) then return false end
+    kb:setKeyColor(letter, self:_keyColor(letter))
+    if self.board.wrong ~= wrong_before then
+        self:updateStatus()
+        return true
+    end
+    local bw = self.board_widget
+    local r = bw and bw.paint_rect
+    if r then
+        UIManager:widgetRepaint(bw, r.x, r.y)
+        UIManager:setDirty(nil, function() return "ui", r end)
+    else
+        UIManager:setDirty(self, function() return "ui", self.dimen end)
+    end
+    return true
+end
+
 function HangmanScreen:onLetterTap(letter)
     if self.party then
         local result = self.match:guessLetter(letter)
@@ -582,10 +608,13 @@ function HangmanScreen:onLetterTap(letter)
         end
         return
     end
+    local wrong_before = self.board.wrong
     local result = self.board:guess(letter)
     if result == "already" or result == "done" then return end
     self.plugin:saveState(self.board:serialize())
-    -- Rebuild so the keyboard picks up the new key shading.
+    -- Mid-round, only the key, the word and the gallows change. The end of
+    -- the round adds "New game" under the keyboard: that needs a rebuild.
+    if not self:isRoundOver() and self:_showGuess(letter, wrong_before) then return end
     self:buildLayout()
     UIManager:setDirty(self, function() return "ui", self.dimen end)
 end
